@@ -34,6 +34,7 @@ label{font-size:11px;color:#d9c8ed;display:flex;gap:8px;align-items:center}input
   <button id="pause">Jeda</button>
   <button id="reset">Ulangi</button>
   <button id="debug">Jalur: OFF</button>
+  <button id="roomSwitch">Pindah ke Ruang Rapat</button>
  </header>
  <div class="stageWrap"><canvas id="game" width="1536" height="865" aria-label="Simulasi karakter Museverse di ruang edit video"></canvas></div>
  <section class="panel">
@@ -76,6 +77,8 @@ const DOOR_MASK={x:671,y:641,w:194,h:174}; // kusen: offset & ukuran mask asal
 const LEAF_L={x:680,y:647,w:88,h:162}, LEAF_R={x:768,y:647,w:88,h:162};
 const DOOR_SLIDE=80; // jarak geser tiap daun saat pintu terbuka penuh
 let doorOpen=0; // 0 = tertutup, 1 = terbuka penuh (dianimasikan menuju target)
+const ROOM_LINK={label:'Klik pintu → Ruang Rapat',destination:'Ruang Rapat',url:'https://museverse-meeting-flow-3agen.vercel.app'};
+let roomTransition=0,roomNavigated=false,doorHover=false;
 const WALK_W=136, SIT_W=126, FOOT_PAD=10; // Paket A Carbon (Temuan 2)
 const walk={
  // Temuan 0 Carbon (terverifikasi Nova dari 4 frame): isi visual berkas E dan W tertukar.
@@ -208,6 +211,26 @@ function drawHUD(){
  ctx.fillText(text, x+pad+dotR*2+gap, y+h/2+0.5);
  ctx.restore();
 }
+function drawRoomLink(){
+ ctx.save();
+ ctx.font='bold 15px system-ui';
+ const tw=ctx.measureText(ROOM_LINK.label).width;
+ const w=tw+28,h=28,x=768-w/2,y=604;
+ ctx.fillStyle=doorHover?'rgba(91,52,140,0.94)':'rgba(23,16,34,0.86)';
+ ctx.strokeStyle=doorHover?'#e9d5ff':'#9f7aea';ctx.lineWidth=1.5;
+ ctx.beginPath();
+ if(ctx.roundRect)ctx.roundRect(x,y,w,h,14);else ctx.rect(x,y,w,h);
+ ctx.fill();ctx.stroke();
+ ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.fillText(ROOM_LINK.label,768,y+h/2+0.5);
+ if(roomTransition>0){
+  ctx.fillStyle=`rgba(19,13,29,${Math.min(0.88,roomTransition/0.75*0.88)})`;
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#fff';ctx.font='bold 28px system-ui';
+  ctx.fillText('Menuju '+ROOM_LINK.destination+'…',W/2,H/2);
+ }
+ ctx.restore();
+}
 function draw(){
  ctx.clearRect(0,0,W,H);
  if(bg.complete)ctx.drawImage(bg,0,0,W,H);
@@ -233,6 +256,7 @@ function draw(){
  if(doorLeafL.complete)ctx.drawImage(doorLeafL,LEAF_L.x-DOOR_SLIDE*de,LEAF_L.y,LEAF_L.w,LEAF_L.h);
  if(doorLeafR.complete)ctx.drawImage(doorLeafR,LEAF_R.x+DOOR_SLIDE*de,LEAF_R.y,LEAF_R.w,LEAF_R.h);
  drawHUD();
+ drawRoomLink();
 }
 function setActivity(activity){
  C.activity=activity;C.frame=0;C.frameClock=0;C.activityClock=0;
@@ -272,6 +296,12 @@ function standUp(){
  C.state='stand';C.standTimer=0.16;C.frame=STAND_FRAME;C.seqIndex=3;C.v=0;C.settle=0;
 }
 function step(dt){
+ if(roomTransition>0){
+  roomTransition+=dt;
+  doorOpen+=(1-doorOpen)*Math.min(1,dt*5);
+  if(roomTransition>=0.75&&!roomNavigated){roomNavigated=true;window.location.href=ROOM_LINK.url;}
+  return;
+ }
  // Pintu geser: buka saat karakter dekat ambang pintu, tutup saat menjauh.
  const nearDoor=C.y>610&&C.x>640&&C.x<900;
  doorOpen+=((nearDoor?1:0)-doorOpen)*Math.min(1,dt*4);
@@ -341,9 +371,29 @@ function loop(now){
  draw();raf=requestAnimationFrame(loop);
 }
 function reset(){
- C.x=SCENE.start.x;C.y=SCENE.start.y;C.dir='NW';C.frame=0;C.seqIndex=0;C.frameClock=0;C.v=0;C.spawnAlpha=0;C.arriveTimer=0;C.standTimer=0;C.settle=0;C.state='walk';C.mode='auto';C.pathIndex=1;C.activity='typing';C.activityTimer=0;C.activityClock=0;manualDir=null;paused=false;
+ C.x=SCENE.start.x;C.y=SCENE.start.y;C.dir='NW';C.frame=0;C.seqIndex=0;C.frameClock=0;C.v=0;C.spawnAlpha=0;C.arriveTimer=0;C.standTimer=0;C.settle=0;C.state='walk';C.mode='auto';C.pathIndex=1;C.activity='typing';C.activityTimer=0;C.activityClock=0;manualDir=null;paused=false;roomTransition=0;roomNavigated=false;
  document.getElementById('pause').textContent='Jeda';setStatus('berjalan menuju meja edit');draw();
 }
+function startRoomSwitch(){
+ if(roomTransition>0)return;
+ roomTransition=0.001;paused=false;
+ setStatus('pindah ruang · menuju '+ROOM_LINK.destination);
+}
+function canvasPoint(e){
+ const r=canvas.getBoundingClientRect();
+ return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};
+}
+function isDoorPoint(p){
+ return p.x>=DOOR_MASK.x-12&&p.x<=DOOR_MASK.x+DOOR_MASK.w+12&&p.y>=596&&p.y<=DOOR_MASK.y+DOOR_MASK.h+8;
+}
+canvas.addEventListener('pointermove',e=>{
+ doorHover=isDoorPoint(canvasPoint(e));
+ canvas.style.cursor=doorHover?'pointer':'default';
+});
+canvas.addEventListener('click',e=>{
+ if(isDoorPoint(canvasPoint(e)))startRoomSwitch();
+});
+document.getElementById('roomSwitch').onclick=startRoomSwitch;
 document.getElementById('run').onclick=()=>{reset();setStatus('alur otomatis berjalan')};
 document.getElementById('pause').onclick=e=>{paused=!paused;e.currentTarget.textContent=paused?'Lanjut':'Jeda';setStatus(paused?'dijeda':C.state==='sit'?'duduk':'berjalan')};
 document.getElementById('reset').onclick=reset;
