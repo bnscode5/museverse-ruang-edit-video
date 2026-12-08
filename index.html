@@ -42,11 +42,12 @@ label{font-size:11px;color:#d9c8ed;display:flex;gap:8px;align-items:center}input
    <h3>Uji animasi dan aktivitas edit video</h3>
    <div class="row">
     <button data-action="typing">Mengetik</button>
+    <button data-action="drink">Minum</button>
     <button data-action="stretch">Peregangan</button>
     <button data-action="auto">Lanjut alur otomatis</button>
     <label>Kecepatan <input id="speed" type="range" min="45" max="180" value="105"><span id="speedVal">105</span> px/dtk</label>
    </div>
-   <p class="small">Alur otomatis: karakter masuk dari pintu bawah → berjalan ke kursi kosong → duduk mengetik → peregangan → kembali mengetik.</p>
+   <p class="small">Alur otomatis: karakter masuk dari pintu bawah → berjalan ke kursi kosong → duduk mengetik → minum → peregangan → kembali mengetik.</p>
   </div>
   <div class="card">
    <h3>Kontrol manual 4 arah</h3>
@@ -90,10 +91,12 @@ const walk={
 const emptyChair=image(A+'props/kursi-kosong.webp');
 const sit={
  typing:image(A+'characters/activities/mengetik-komputer.webp'),
+ drink:image(A+'characters/activities/minum-komputer.webp'),
  stretch:image(A+'characters/activities/peregangan-komputer.webp')
 };
 const ACTIVITY_DRAW={
  typing:{x:982,y:453,w:136},
+ drink:{x:987,y:465,w:136},
  stretch:{x:994,y:465,w:136}
 };
 // All coordinates are in the source layout coordinate space (1536x865).
@@ -183,7 +186,7 @@ function drawCharacter(){
 const DIR_ARROW={NE:'↗',NW:'↖',SE:'↘',SW:'↙'};
 function drawHUD(){
  let text,color;
- if(C.state==='sit'){ text=C.activity==='stretch'?'PEREGANGAN':'MENGETIK'; color=C.activity==='stretch'?'#fde047':'#4ade80'; }
+ if(C.state==='sit'){ text=C.activity==='stretch'?'PEREGANGAN':C.activity==='drink'?'MINUM':'MENGETIK'; color=C.activity==='stretch'?'#fde047':C.activity==='drink'?'#fdba74':'#4ade80'; }
  else{
   const moving=C.state==='walk'&&((C.mode==='auto'&&!paused)||(C.mode==='manual'&&!!manualDir));
   text=(moving?'JALAN · ':'DIAM · ')+C.dir+' '+DIR_ARROW[C.dir];
@@ -261,7 +264,7 @@ function draw(){
 function setActivity(activity){
  C.activity=activity;C.frame=0;C.frameClock=0;C.activityClock=0;
  C.activityTimer=activity==='typing'?6:0;
- setStatus(activity==='typing'?'duduk · mengetik':'duduk · peregangan');
+ setStatus(activity==='typing'?'duduk · mengetik':activity==='drink'?'duduk · minum':'duduk · peregangan');
 }
 function nextActivityFrame(dt){
  C.frameClock+=dt;
@@ -269,14 +272,14 @@ function nextActivityFrame(dt){
   if(C.frameClock>=0.18){C.frame=(C.frame+1)%4;C.frameClock=0;}
   if(C.mode==='auto'){
    C.activityTimer-=dt;
-   if(C.activityTimer<=0)setActivity('stretch');
+   if(C.activityTimer<=0)setActivity('drink');
   }
  }else{
-  const durations=[0.70,0.70,0.90,1.20];
+  const durations=C.activity==='drink'?[0.70,0.70,0.90,1.00]:[0.70,0.70,0.90,1.20];
   if(C.frameClock>=durations[C.frame]){
    C.frameClock=0;
    if(C.frame<3)C.frame++;
-   else if(C.mode==='auto')setActivity('typing');
+   else if(C.mode==='auto')setActivity(C.activity==='drink'?'stretch':'typing');
    else C.frame=0;
   }
  }
