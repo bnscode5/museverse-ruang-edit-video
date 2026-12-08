@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Museverse — Studio Kreatif · Ruang Edit Video</title>
+<style>
+:root{--bg:#171022;--panel:#261a38;--line:#60447e;--accent:#caa8ff;--text:#f6efff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#34224a,#130e1d 72%);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+.app{width:min(1500px,100%);margin:auto;padding:12px}
+.top{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);background:#251a36;border-radius:13px;margin-bottom:10px}
+.brand{font-weight:850;letter-spacing:.04em;margin-right:auto}.badge{font-size:11px;color:#eadcff;background:#483160;padding:5px 9px;border-radius:99px}
+button{background:#493064;border:1px solid #8566a8;color:#fff;border-radius:8px;padding:8px 11px;font-weight:700;cursor:pointer}
+button:hover{background:#604080}button.active{background:#8555b7;border-color:#d5b7ff}
+.stageWrap{border:1px solid #73558e;border-radius:13px;overflow:hidden;box-shadow:0 14px 40px #0008;background:#251936}
+canvas{display:block;width:100%;height:auto;aspect-ratio:1536/865;touch-action:none}
+.panel{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;margin-top:10px}
+.card{background:#241a33;border:1px solid #4f3969;border-radius:12px;padding:11px}
+.card h3{font-size:13px;margin:0 0 8px;color:#e6d5ff}.row{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.small{font-size:11px;color:#cdbbe0;line-height:1.55}.stat{font-size:12px;color:#f2eaff}
+label{font-size:11px;color:#d9c8ed;display:flex;gap:8px;align-items:center}input[type=range]{accent-color:#bd91f2;width:125px}
+.keys{display:grid;grid-template-columns:repeat(3,34px);gap:4px;justify-content:center;margin-left:auto}
+.keys button{padding:5px 0}.keys .empty{visibility:hidden}
+@media(max-width:700px){.app{padding:6px}.panel{grid-template-columns:1fr}.top{gap:6px;padding:8px}.brand{width:100%}button{font-size:12px;padding:7px 9px}}
+</style>
+</head>
+<body>
+<div class="app">
+ <header class="top">
+  <div class="brand">MUSEVERSE <span style="color:#c7a2ff">/ STUDIO KREATIF</span></div>
+  <span class="badge">4 arah · 8 frame/arah · 32 frame</span>
+  <span class="badge">Ruang Edit Video · Pintu geser</span>
+  <button id="run" class="active">Jalankan alur</button>
+  <button id="pause">Jeda</button>
+  <button id="reset">Ulangi</button>
+  <button id="debug">Jalur: OFF</button>
+ </header>
+ <div class="stageWrap"><canvas id="game" width="1536" height="865" aria-label="Simulasi karakter Museverse di ruang edit video"></canvas></div>
+ <section class="panel">
+  <div class="card">
+   <h3>Uji animasi dan aktivitas edit video</h3>
+   <div class="row">
+    <button data-action="typing">Mengetik</button>
+    <button data-action="stretch">Peregangan</button>
+    <button data-action="auto">Lanjut alur otomatis</button>
+    <label>Kecepatan <input id="speed" type="range" min="45" max="180" value="105"><span id="speedVal">105</span> px/dtk</label>
+   </div>
+   <p class="small">Alur otomatis: karakter masuk dari pintu bawah → berjalan ke kursi kosong → duduk mengetik → peregangan → kembali mengetik.</p>
+  </div>
+  <div class="card">
+   <h3>Kontrol manual 4 arah</h3>
+   <div class="row">
+    <div class="keys">
+     <button class="empty">·</button><button data-dir="NE">NE ↗</button><button class="empty">·</button>
+     <button data-dir="NW">NW ↖</button><button id="manualStop">■</button><button data-dir="SE">SE ↘</button>
+     <button class="empty">·</button><button data-dir="SW">SW ↙</button><button class="empty">·</button>
+    </div>
+    <div class="stat" id="status">Status: siap</div>
+   </div>
+   <p class="small">Keyboard: W = NE, A = NW, D = SE, S = SW. Tombol arah menguji pemilihan sprite 8 frame. Gerakan manual aktif saat karakter belum duduk.</p>
+  </div>
+ </section>
+ <p class="small">Catatan kalibrasi: layout Studio Kreatif dikonversi ke WebP 1536×865; furnitur menyatu di layout. Pintu geser memakai kusen dan dua daun dari master di ambang selatan (671,641). Kursi kosong tampil di (990,450) mengikuti titik referensi Balkhi sebelum karakter duduk. Karakter spawn di (768,775), menunggu pintu terbuka penuh, berjalan ke meja edit, duduk mengetik, lalu peregangan dan kembali mengetik.</p>
+</div>
+<script>
+(() => {
+const W=1536,H=865,canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const A='assets/';
+const image=(src)=>{const i=new Image();i.src=src;return i};
+const bg=image(A+'environment/layout.webp');
+// Pintu geser: kusen statis + 2 daun kaca yang bergeser (pecahan mask pintu v1; rekombinasi = mask asal).
+const doorFrame=image(A+'environment/mask-pintu-kusen.webp');
+const doorLeafL=image(A+'environment/daun-pintu-kiri.webp');
+const doorLeafR=image(A+'environment/daun-pintu-kanan.webp');
+const DOOR_MASK={x:671,y:641,w:194,h:174}; // kusen: offset & ukuran mask asal
+const LEAF_L={x:680,y:647,w:88,h:162}, LEAF_R={x:768,y:647,w:88,h:162};
+const DOOR_SLIDE=80; // jarak geser tiap daun saat pintu terbuka penuh
+let doorOpen=0; // 0 = tertutup, 1 = terbuka penuh (dianimasikan menuju target)
+const WALK_W=136, SIT_W=126, FOOT_PAD=10; // Paket A Carbon (Temuan 2)
+const walk={
+ // Temuan 0 Carbon (terverifikasi Nova dari 4 frame): isi visual berkas E dan W tertukar.
+ NE:image(A+'characters/movement/walk_nw_8f.webp'), // visual hadap kanan-atas
+ NW:image(A+'characters/movement/walk_ne_8f.webp'), // visual hadap kiri-atas
+ SE:image(A+'characters/movement/walk_sw_8f.webp'), // visual hadap kanan-bawah
+ SW:image(A+'characters/movement/walk_se_8f.webp')  // visual hadap kiri-bawah
+};
+const emptyChair=image(A+'props/kursi-kosong.webp');
+const sit={
+ typing:image(A+'characters/activities/mengetik-komputer.webp'),
+ stretch:image(A+'characters/activities/peregangan-komputer.webp')
+};
+const ACTIVITY_DRAW={
+ typing:{x:982,y:453,w:136},
+ stretch:{x:994,y:465,w:136}
+};
+// All coordinates are in the source layout coordinate space (1536x865).
+const SCENE={
+ start:{x:768,y:775}, // di balik pintu selatan
+ seat:{x:990,y:450}, // kursi di depan meja edit, menghadap monitor
+ route:[{x:768,y:775},{x:840,y:590},{x:980,y:560},{x:1000,y:505},{x:990,y:450}]
+};
+const C={x:SCENE.start.x,y:SCENE.start.y,dir:'NW',frame:0,seqIndex:0,frameClock:0,v:0,spawnAlpha:0,arriveTimer:0,standTimer:0,settle:0,state:'walk',mode:'auto',pathIndex:1,seatTimer:0,activity:'typing',activityTimer:0,activityClock:0};
+// Langkah 2 Carbon: urutan langkah terkurasi + batas lantai.
+const STAND_FRAME=3; // Frame 4: berdiri tegak netral (Temuan 3)
+const WALK_SEQ={NE:[0,1,2,3,5,6],NW:[0,1,2,3,5,6],SW:[0,1,2,3,5,6],SE:[0,1,2,3,5,6,7]};
+function frameDuration(raw){ return raw===3?0.065:(raw===0||raw===6?0.100:0.090); }
+const FLOOR_POLY=[
+ {x:715,y:250},{x:825,y:250},{x:1400,y:535},{x:1120,y:675},
+ {x:835,y:626},{x:700,y:626},{x:585,y:602},{x:385,y:452}
+];
+const OBSTACLE_BLOCKS=[
+ // Meja edit dan monitor di dinding kanan.
+ [{x:940,y:380},{x:1245,y:485},{x:1230,y:530},{x:1030,y:440}],
+ // Rak kamera di sudut belakang.
+ [{x:620,y:300},{x:820,y:390},{x:800,y:450},{x:600,y:360}],
+ // Kamera, ring light, dan case di sisi kiri.
+ [{x:120,y:430},{x:360,y:500},{x:330,y:560},{x:100,y:500}]
+];
+// Pintu modular: ambang pintu adalah zona jalan tambahan di luar FLOOR_POLY
+// (x 695-845, y 626-790) supaya karakter bisa berdiri di balik pintu dan keluar lewat sana.
+const DOOR_POCKET={x0:700,y0:626,x1:835,y1:790};
+function inPocket(x,y){ return x>=DOOR_POCKET.x0&&x<=DOOR_POCKET.x1&&y>=DOOR_POCKET.y0&&y<=DOOR_POCKET.y1; }
+function inPoly(x,y,poly){
+ let inside=false;
+ for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const xi=poly[i].x, yi=poly[i].y, xj=poly[j].x, yj=poly[j].y;
+  if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))inside=!inside;
+ }
+ return inside;
+}
+function canWalk(x,y){
+ if((!inPoly(x,y,FLOOR_POLY)&&!inPocket(x,y))||OBSTACLE_BLOCKS.some(poly=>inPoly(x,y,poly)))return false;
+ if(C.state!=='sit'){
+  const dx=(x-SCENE.seat.x)/28, dy=(y-SCENE.seat.y)/16;
+  const cx=(C.x-SCENE.seat.x)/28, cy=(C.y-SCENE.seat.y)/16;
+  if(dx*dx+dy*dy<1&&cx*cx+cy*cy>=1)return false;
+ }
+ return true;
+}
+let paused=false,debug=false,manualDir=null,last=0,raf=0,speed=105;
+const status=document.getElementById('status');
+function setStatus(t){status.textContent='Status: '+t}
+function dirFor(dx,dy){
+ // Four isometric screen diagonals; choose the closest of the four vectors.
+ const candidates={NE:[1,-.5],NW:[-1,-.5],SE:[1,.5],SW:[-1,.5]};
+ let best='SE',score=-Infinity;
+ for(const [k,v] of Object.entries(candidates)){
+  const dot=dx*v[0]+dy*v[1],norm=Math.hypot(dx,dy)*Math.hypot(v[0],v[1])||1;
+  if(dot/norm>score){score=dot/norm;best=k}
+ }
+ return best;
+}
+function frameImage(img,frame,frames=4){
+ if(!img.complete||!img.naturalWidth)return;
+ const fw=img.naturalWidth/frames;
+ ctx.drawImage(img,Math.floor(frame)*fw,0,fw,img.naturalHeight,0,0,fw,img.naturalHeight);
+}
+function drawSprite(img,frame,anchorX,anchorY,displayW,frames=4){
+ if(!img.complete||!img.naturalWidth)return;
+ const fw=img.naturalWidth/frames,fh=img.naturalHeight;
+ const dw=displayW,dh=displayW*fh/fw;
+ ctx.drawImage(img,frame*fw,0,fw,fh,anchorX-dw/2,anchorY-dh,dw,dh);
+}
+function drawShadow(x,y,rx){
+ ctx.save();ctx.fillStyle='rgba(38,16,68,0.20)';
+ ctx.beginPath();ctx.ellipse(x,y-2,rx,rx*0.46,0,0,Math.PI*2);ctx.fill();ctx.restore();
+}
+function drawCharacter(){
+ ctx.save();
+ ctx.globalAlpha=C.spawnAlpha;
+ if(C.state==='sit'){
+  const cfg=ACTIVITY_DRAW[C.activity];
+  drawSprite(sit[C.activity],C.frame,cfg.x,cfg.y,cfg.w,4);
+ }else{
+  drawShadow(C.x,C.y,24);
+  drawSprite(walk[C.dir],C.frame,C.x,C.y+FOOT_PAD+C.settle,WALK_W,8);
+ }
+ ctx.restore();
+}
+const DIR_ARROW={NE:'↗',NW:'↖',SE:'↘',SW:'↙'};
+function drawHUD(){
+ let text,color;
+ if(C.state==='sit'){ text=C.activity==='stretch'?'PEREGANGAN':'MENGETIK'; color=C.activity==='stretch'?'#fde047':'#4ade80'; }
+ else{
+  const moving=C.state==='walk'&&((C.mode==='auto'&&!paused)||(C.mode==='manual'&&!!manualDir));
+  text=(moving?'JALAN · ':'DIAM · ')+C.dir+' '+DIR_ARROW[C.dir];
+  color=moving?'#7dd3fc':'#d8b4fe';
+ }
+ const cfg=C.state==='sit'?ACTIVITY_DRAW[C.activity]:null;
+ const anchorX=C.state==='sit'?cfg.x:C.x;
+ const anchorY=C.state==='sit'?cfg.y:C.y+FOOT_PAD+C.settle;
+ const dh=C.state==='sit'?cfg.w*682/512:WALK_W*724/543;
+ const cx=anchorX, cy=anchorY-dh-14;
+ ctx.save();
+ ctx.font='bold 15px system-ui';
+ const tw=ctx.measureText(text).width;
+ const pad=11, dotR=4, gap=7;
+ const w=pad*2+dotR*2+gap+tw, h=24;
+ const x=cx-w/2, y=cy-h;
+ ctx.fillStyle='rgba(23,16,34,0.84)';
+ ctx.strokeStyle='#9f7aea'; ctx.lineWidth=1.5;
+ ctx.beginPath();
+ if(ctx.roundRect){ ctx.roundRect(x,y,w,h,12); } else { ctx.rect(x,y,w,h); }
+ ctx.fill(); ctx.stroke();
+ ctx.fillStyle=color;
+ ctx.beginPath(); ctx.arc(x+pad+dotR, y+h/2, dotR, 0, Math.PI*2); ctx.fill();
+ ctx.fillStyle='#fff'; ctx.textAlign='left'; ctx.textBaseline='middle';
+ ctx.fillText(text, x+pad+dotR*2+gap, y+h/2+0.5);
+ ctx.restore();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ if(bg.complete)ctx.drawImage(bg,0,0,W,H);
+ if(debug){
+  ctx.save();ctx.strokeStyle='#fff4';ctx.lineWidth=4;ctx.setLineDash([12,9]);ctx.beginPath();
+  SCENE.route.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.setLineDash([]);
+  SCENE.route.forEach((p,i)=>{ctx.fillStyle=i===SCENE.route.length-1?'#ffdf79':'#fff';ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2);ctx.fill()});
+  // Batas lantai — hanya saat debug ON: biru = lantai, merah = furnitur.
+  ctx.strokeStyle='#7dd3fc';ctx.lineWidth=2;ctx.setLineDash([6,6]);ctx.beginPath();
+  FLOOR_POLY.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
+  ctx.strokeStyle='#f87171';
+  OBSTACLE_BLOCKS.forEach(poly=>{ctx.beginPath();poly.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();});
+  // Ambang pintu (pintu modular): hijau = zona jalan tambahan.
+  ctx.strokeStyle='#4ade80';ctx.strokeRect(DOOR_POCKET.x0,DOOR_POCKET.y0,DOOR_POCKET.x1-DOOR_POCKET.x0,DOOR_POCKET.y1-DOOR_POCKET.y0);
+  ctx.setLineDash([]);
+  ctx.restore();
+ }
+ if(C.state!=='sit')drawSprite(emptyChair,0,SCENE.seat.x,SCENE.seat.y+8,138,1);
+ drawCharacter();
+ // Pintu geser: kusen statis, 2 daun bergeser ke samping (easing halus).
+ const de=doorOpen*doorOpen*(3-2*doorOpen);
+ if(doorFrame.complete)ctx.drawImage(doorFrame,DOOR_MASK.x,DOOR_MASK.y,DOOR_MASK.w,DOOR_MASK.h);
+ if(doorLeafL.complete)ctx.drawImage(doorLeafL,LEAF_L.x-DOOR_SLIDE*de,LEAF_L.y,LEAF_L.w,LEAF_L.h);
+ if(doorLeafR.complete)ctx.drawImage(doorLeafR,LEAF_R.x+DOOR_SLIDE*de,LEAF_R.y,LEAF_R.w,LEAF_R.h);
+ drawHUD();
+}
+function setActivity(activity){
+ C.activity=activity;C.frame=0;C.frameClock=0;C.activityClock=0;
+ C.activityTimer=activity==='typing'?6:0;
+ setStatus(activity==='typing'?'duduk · mengetik':'duduk · peregangan');
+}
+function nextActivityFrame(dt){
+ C.frameClock+=dt;
+ if(C.activity==='typing'){
+  if(C.frameClock>=0.18){C.frame=(C.frame+1)%4;C.frameClock=0;}
+  if(C.mode==='auto'){
+   C.activityTimer-=dt;
+   if(C.activityTimer<=0)setActivity('stretch');
+  }
+ }else{
+  const durations=[0.70,0.70,0.90,1.20];
+  if(C.frameClock>=durations[C.frame]){
+   C.frameClock=0;
+   if(C.frame<3)C.frame++;
+   else if(C.mode==='auto')setActivity('typing');
+   else C.frame=0;
+  }
+ }
+}
+function nextWalkFrame(dt){
+ const seq=WALK_SEQ[C.dir];
+ const cadence=Math.max(0.45,C.v/105);
+ C.frameClock+=dt*cadence;
+ const raw=seq[C.seqIndex%seq.length];
+ if(C.frameClock>=frameDuration(raw)){
+  C.frameClock=0;
+  C.seqIndex=(C.seqIndex+1)%seq.length;
+  C.frame=seq[C.seqIndex];
+ }
+}
+function standUp(){
+ C.state='stand';C.standTimer=0.16;C.frame=STAND_FRAME;C.seqIndex=3;C.v=0;C.settle=0;
+}
+function step(dt){
+ // Pintu geser: buka saat karakter dekat ambang pintu, tutup saat menjauh.
+ const nearDoor=C.y>610&&C.x>640&&C.x<900;
+ doorOpen+=((nearDoor?1:0)-doorOpen)*Math.min(1,dt*4);
+ // Fade-in saat muncul di ambang pintu (Opsi 1A).
+ if(C.spawnAlpha<1)C.spawnAlpha=Math.min(1,C.spawnAlpha+dt/0.22);
+ if(C.state==='stand'){
+  C.standTimer-=dt;
+  if(C.standTimer<=0){C.state='walk';C.seqIndex=0;C.frame=0;C.frameClock=0;}
+  return;
+ }
+ if(C.state==='arrive'){
+  C.arriveTimer-=dt;
+  C.v+=(0-C.v)*Math.min(1,dt*10);
+  C.settle=C.arriveTimer<0.08?3:0;
+  if(C.arriveTimer<=0){C.state='sit';C.settle=0;setActivity('typing');}
+  return;
+ }
+ if(C.state==='walk'){
+  if(C.mode==='manual'&&manualDir){
+   const v={NE:[1,-.5],NW:[-1,-.5],SE:[1,.5],SW:[-1,.5]}[manualDir];
+   C.dir=manualDir;
+   C.v+=(speed-C.v)*Math.min(1,dt*10);
+   const mx=v[0]*C.v*dt/Math.sqrt(1.25), my=v[1]*C.v*dt/Math.sqrt(1.25);
+   const nx=C.x+mx, ny=C.y+my;
+   if(canWalk(nx,ny)){C.x=nx;C.y=ny;}
+   else if(canWalk(nx,C.y)){C.x=nx;}
+   else if(canWalk(C.x,ny)){C.y=ny;}
+   else if(canWalk(C.x+Math.abs(mx),ny)){C.x+=Math.abs(mx);C.y=ny;}
+   else if(canWalk(C.x-Math.abs(mx),ny)){C.x-=Math.abs(mx);C.y=ny;}
+   if(C.v>1)nextWalkFrame(dt);
+  }else if(C.mode==='manual'){
+   // Berdiri diam: deselerasi ke 0, pose netral.
+   C.v+=(0-C.v)*Math.min(1,dt*10);
+   if(C.v<1){C.v=0;C.frame=STAND_FRAME;C.seqIndex=3;}
+  }else if(C.mode==='auto'){
+   const target=SCENE.route[C.pathIndex];
+   if(!target){C.state='sit';setActivity('typing');return}
+   const dx=target.x-C.x,dy=target.y-C.y,d=Math.hypot(dx,dy);
+   if(d<1.5){
+    C.x=target.x;C.y=target.y;C.pathIndex++;
+    if(C.pathIndex>=SCENE.route.length){
+     // Tiba di kursi edit: hadap monitor (NE), diam 0,22 dtk, baru duduk.
+     C.state='arrive';C.arriveTimer=0.22;C.dir='NE';C.frame=STAND_FRAME;C.seqIndex=3;C.v=0;
+     setStatus('tiba di meja edit · menghadap monitor');return;
+    }
+   }else{
+    // Tunggu pintu terbuka penuh sebelum keluar dari balik pintu — hanya selagi
+    // karakter masih di titik spawn; begitu sudah jalan, jangan pernah menunggu lagi
+    // (kalau tidak, karakter bisa macet di tengah kaki pertama saat pintu menutup).
+    if(C.pathIndex===1&&C.x===SCENE.start.x&&C.y===SCENE.start.y&&doorOpen<0.95){C.v=0;C.frame=STAND_FRAME;return;}
+    C.dir=dirFor(dx,dy);
+    const isLast=C.pathIndex===SCENE.route.length-1;
+    const targetV=isLast?speed*Math.max(0.30,d/48):speed;
+    C.v+=(targetV-C.v)*Math.min(1,dt*10);
+    const s=Math.min(d,C.v*dt);
+    C.x+=dx/d*s;C.y+=dy/d*s;
+    nextWalkFrame(dt);
+   }
+  }
+ }else if(C.state==='sit'){
+  nextActivityFrame(dt);
+ }
+}
+function loop(now){
+ if(!last)last=now;const dt=Math.min(0.05,(now-last)/1000);last=now;
+ if(!paused)step(dt);
+ draw();raf=requestAnimationFrame(loop);
+}
+function reset(){
+ C.x=SCENE.start.x;C.y=SCENE.start.y;C.dir='NW';C.frame=0;C.seqIndex=0;C.frameClock=0;C.v=0;C.spawnAlpha=0;C.arriveTimer=0;C.standTimer=0;C.settle=0;C.state='walk';C.mode='auto';C.pathIndex=1;C.activity='typing';C.activityTimer=0;C.activityClock=0;manualDir=null;paused=false;
+ document.getElementById('pause').textContent='Jeda';setStatus('berjalan menuju meja edit');draw();
+}
+document.getElementById('run').onclick=()=>{reset();setStatus('alur otomatis berjalan')};
+document.getElementById('pause').onclick=e=>{paused=!paused;e.currentTarget.textContent=paused?'Lanjut':'Jeda';setStatus(paused?'dijeda':C.state==='sit'?'duduk':'berjalan')};
+document.getElementById('reset').onclick=reset;
+document.getElementById('debug').onclick=e=>{debug=!debug;e.currentTarget.textContent='Jalur: '+(debug?'ON':'OFF');draw()};
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
+ if(b.dataset.action==='auto'){reset();return}
+ C.state='sit';C.mode='manual';manualDir=null;
+ setActivity(b.dataset.action);draw();
+});
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>{
+ const wasSit=C.state==='sit';
+ if(wasSit){C.x=SCENE.seat.x;C.y=SCENE.seat.y;}
+ C.mode='manual';manualDir=b.dataset.dir;C.dir=manualDir;
+ if(wasSit)standUp();
+ setStatus('uji arah '+manualDir);
+});
+document.getElementById('manualStop').onclick=()=>{manualDir=null;C.mode='manual';C.frame=STAND_FRAME;C.seqIndex=3;C.v=0;setStatus('berhenti')};
+document.getElementById('speed').oninput=e=>{speed=+e.target.value;document.getElementById('speedVal').textContent=speed};
+window.addEventListener('keydown',e=>{
+ const map={w:'NE',a:'NW',d:'SE',s:'SW',ArrowUp:'NE',ArrowLeft:'NW',ArrowRight:'SE',ArrowDown:'SW'};
+ if(map[e.key]){e.preventDefault();const wasSit=C.state==='sit';if(wasSit){C.x=SCENE.seat.x;C.y=SCENE.seat.y}C.mode='manual';manualDir=map[e.key];C.dir=manualDir;if(wasSit)standUp();setStatus('uji arah '+manualDir)}
+ if(e.key===' '){e.preventDefault();paused=!paused;document.getElementById('pause').textContent=paused?'Lanjut':'Jeda'}
+ if(e.key==='Escape'){manualDir=null;setStatus('berhenti')}
+});
+window.addEventListener('keyup',e=>{if(['w','a','s','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){manualDir=null;C.frame=STAND_FRAME;C.seqIndex=3;setStatus(C.state==='sit'?'duduk':'berhenti')}});
+[bg,doorFrame,doorLeafL,doorLeafR,emptyChair,...Object.values(walk),...Object.values(sit)].forEach(i=>i.onload=draw);
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
